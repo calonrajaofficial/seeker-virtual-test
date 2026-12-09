@@ -1,0 +1,83 @@
+# Virtual Android Test — Tim 19 QA Lab (Long Tail "Seeker Mobile Apps")
+#
+# Jalur virtual #1 (utama): GitHub Actions + android-emulator-runner di
+# runner ubuntu-latest (KVM hardware acceleration). Gratis & tanpa batas
+# untuk repo PUBLIK dengan standard runner (docs.github.com — billing).
+# Emulator boot -> install APK -> smoke test -> adb screenrecord ->
+# upload rekaman + log sebagai artifact.
+#
+# Fallback di dalam workflow yang sama: bila KVM tidak tersedia, emulator
+# tetap jalan software-rendered (-gpu swiftshader_indirect).
+# Fallback jalur #2 (di luar workflow ini): Firebase Test Lab Spark
+# (10 virtual + 5 physical test/hari, gratis) — lihat docs/EVALUATION.md.
+name: Virtual Android Test (Tim 19 QA Lab)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  virtual-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (AGP 9.x / Gradle 9.x)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM group permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || echo "NO /dev/kvm — emulator will fall back to swiftshader"
+
+      - name: Cache AVD snapshot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-36-pixel7
+
+      - name: Build debug APK
+        working-directory: seeker-app
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Virtual test on emulator (recorded smoke test)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash scripts/smoke-test.sh
+
+      - name: Upload test recording + logs + APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: virtual-test-recording
+          path: |
+            recordings/
+            seeker-app/app/build/outputs/apk/debug/app-debug.apk
+            seeker-app/app/build/test-results/
+            seeker-app/app/build/reports/
+          if-no-files-found: warn
+          retention-days: 30
