@@ -28,7 +28,9 @@ adb wait-for-device
 adb devices
 
 # 1. Rekaman layar (background). --time-limit 170 < maks 180 dtk.
-adb shell screenrecord --size 1280x720 --bit-rate 6000000 --time-limit 170 /sdcard/smoke-test.mp4 &
+# Perbaikan run #1 (2026-12-09): root /sdcard DITOLAK di API 36
+# ("Operation not permitted") — rekam ke /data/local/tmp.
+adb shell screenrecord --size 1280x720 --bit-rate 6000000 --time-limit 170 /data/local/tmp/smoke-test.mp4 &
 sleep 2
 
 # 2. Install + luncurkan.
@@ -58,10 +60,13 @@ adb shell "killall -2 screenrecord" 2>/dev/null \
   || adb shell "pkill -INT screenrecord" 2>/dev/null \
   || echo "STOP-RECORD: killall/pkill tidak tersedia, rekaman berhenti sendiri di time-limit"
 sleep 6
-adb shell ls -l /sdcard/smoke-test.mp4 || echo "MP4 TIDAK ADA di /sdcard"
-adb pull /sdcard/smoke-test.mp4 "$OUT/smoke-test.mp4" && echo "RECORD: OK" || echo "RECORD: GAGAL"
+adb shell ls -l /data/local/tmp/smoke-test.mp4 || echo "MP4 TIDAK ADA di /data/local/tmp"
+adb pull /data/local/tmp/smoke-test.mp4 "$OUT/smoke-test.mp4" && echo "RECORD: OK" || echo "RECORD: GAGAL"
 
 # 5. Instrumented test bawaan template (best-effort, jangan gagalkan run).
+# Perbaikan run #1 (2026-12-09): UTP gagal INSTALL_FAILED_UPDATE_INCOMPATIBLE
+# karena aplikasi sudah terpasang dari smoke test — uninstall dulu.
+adb uninstall "$PKG" 2>/dev/null || echo "UNINSTALL: aplikasi belum/tidak terpasang (lanjut)"
 echo "== instrumented test (best-effort) =="
 if (cd seeker-app && ./gradlew :app:connectedDebugAndroidTest --stacktrace > ../"$OUT"/instrumented-test.log 2>&1); then
   echo "INSTRUMENTED: LULUS"
